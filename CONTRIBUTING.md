@@ -19,7 +19,7 @@
    go test -race ./...
    go vet ./...
    go mod tidy -diff
-   gofmt -w ./...
+   gofmt -w .
    ```
 3. Commit (conventional style) and push:
    ```bash
@@ -42,5 +42,6 @@
 
 ## CI
 
-GitHub Actions runs `go build`, `go vet`, `gofmt`, `go mod tidy -diff`, and
-`go test -race` on every PR into `dev` or `main` and on every push to them.
+GitHub Actions runs `go build` (for Linux, Windows, and macOS), `go vet`,
+`gofmt`, `go mod tidy -diff`, and `go test -race` on every PR into `dev` or
+`main` and on every push to them.
