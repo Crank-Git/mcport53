@@ -4,7 +4,9 @@ End-to-end walkthroughs for the reference `mcp53-server` and `mcp53-client`
 clis. Everything below runs against the local server on
 `127.0.0.1:5333` (the default listen address).
 
-Prerequisites: Go 1.27+.
+Prerequisites: Go 1.27+ and a clone. With the prebuilt or installed binaries, replace
+`go run ./cmd/mcp53-server` with `mcp53-server` and `go run ./cmd/mcp53-client` with
+`mcp53-client`.
 
 ## 1. Start the server
 
@@ -16,6 +18,7 @@ go run ./cmd/mcp53-server --zone example.
 ```
 
 ```
+mcp53-server: calls are not signed: anyone who can reach this address can run the tools
 mcp53-server: listening on 127.0.0.1:5333 for zone example. (3 tools)
 ```
 
@@ -115,7 +118,8 @@ go run ./cmd/mcp53-client --zone example. --key s3cr3t --tool echo --args '{"tex
 ```
 
 Unsigned calls and calls signed with another key are rejected by the server.
-`--secret` on the server accepts the same client `--key`.
+`--secret` on the server accepts the same client `--key`. The server does not start
+if a signing flag is given an empty value, such as an unset shell variable.
 
 Per-tool keys override the default key for named tools, on both sides:
 
@@ -137,6 +141,9 @@ TSIG signs every query and response at the DNS layer:
 go run ./cmd/mcp53-server --tsig mcport53.:tsig-secret
 go run ./cmd/mcp53-client --tsig mcport53.:tsig-secret --tool echo --args '{"text":"hi"}'
 ```
+
+With `--tsig`, the client rejects a reply that is not signed. `--tsig` cannot be
+combined with `--doh`.
 
 DNS-over-TLS encrypts the exchange. The client trusts the system roots, or the
 certificates in `--tls-ca` (for a private CA or self-signed certificate):

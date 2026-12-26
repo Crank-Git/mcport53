@@ -35,6 +35,9 @@ func main() {
 		nsName   = flag.String("nameserver", "", "host name for the zone's NS and SOA records (default ns.<zone>); match the delegation")
 	)
 	flag.Parse()
+	if err := checkSigningFlags(flag.CommandLine); err != nil {
+		log.Fatalf("mcp53-server: %v", err)
+	}
 	if *discover == "" {
 		*discover = *addr
 	}
@@ -81,6 +84,16 @@ func main() {
 	}
 	dnsSrv = server.ApplyTransport(dnsSrv)
 
+	if *key != "" || *secret != "" {
+		log.Println("mcp53-server: calls must be signed")
+	}
+	if *tsig != "" {
+		log.Println("mcp53-server: queries must be signed with TSIG")
+	}
+	if *key == "" && *secret == "" && *tsig == "" {
+		log.Println("mcp53-server: calls are not signed: anyone who can reach this address can run the tools")
+	}
+
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 
@@ -93,6 +106,33 @@ func main() {
 
 	<-stop
 	log.Println("mcp53-server: shutting down")
+}
+
+// checkSigningFlags rejects signing flags that would leave the server accepting
+// unsigned calls: an empty value (usually an unset shell variable), --keys
+// without --key, and a stray argument, which ends flag parsing early.
+func checkSigningFlags(fs *flag.FlagSet) error {
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected argument %q: flags after it would be ignored", fs.Arg(0))
+	}
+	given := map[string]bool{}
+	var err error
+	fs.Visit(func(f *flag.Flag) {
+		given[f.Name] = true
+		switch f.Name {
+		case "key", "keys", "secret", "tsig":
+			if strings.TrimSpace(f.Value.String()) == "" {
+				err = fmt.Errorf("--%s is empty", f.Name)
+			}
+		}
+	})
+	if err != nil {
+		return err
+	}
+	if given["keys"] && !given["key"] {
+		return fmt.Errorf("--keys requires --key")
+	}
+	return nil
 }
 
 // registerDefaultTools builds a registry with a small set of example MCP tools

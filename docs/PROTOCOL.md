@@ -469,7 +469,9 @@ protected:
 - **TSIG (RFC 8945).** Sign every query with a shared HMAC-SHA256 secret. The
   server verifies each query's signature *before* any handler runs (an unsigned
   or wrong-secret query is rejected) and signs its responses with the same key, so
-  the client can confirm the answer's origin and integrity. Configure the server
+  the client can confirm the answer's origin and integrity. The client rejects a
+  reply that carries no TSIG. TSIG covers a direct exchange with the server only,
+  so it cannot be combined with DoH. Configure the server
   with `Server.WithTSIG(name, secret)` (or `WithTSIGKeys` for multiple keys) and
   the client with `Client.WithTSIG(name, secret)`. TSIG complements — does not
   replace — the application HMAC of §7.
