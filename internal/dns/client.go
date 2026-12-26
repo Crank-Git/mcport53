@@ -104,9 +104,10 @@ func (c *Client) WithDiscoveryKey(key []byte) *Client {
 
 // WithTSIG signs every query with a TSIG over the shared secret (protocol §8).
 // name is the TSIG key name; the server must hold the same secret for that name.
-// The response is verified with the same secret, so the exchange is authenticated
-// and integrity-checked at the transport layer, in addition to any application
-// HMAC (protocol §7).
+// The response is verified with the same secret, and an unsigned response is an
+// error, so the exchange is authenticated and integrity-checked at the transport
+// layer, in addition to any application HMAC (protocol §7). TSIG cannot be
+// combined with WithDoH.
 func (c *Client) WithTSIG(name string, secret []byte) *Client {
 	if c.tsig == nil {
 		c.tsig = NewTsigKeys()
@@ -298,7 +299,8 @@ func (c *Client) Query(name string, qtype uint16) (*dns.Msg, error) {
 // exchange sends m and returns the response. When the client is configured with a
 // DoH endpoint (see WithDoH) the query goes there (protocol §8); otherwise it is
 // sent directly to the server address over UDP/TCP. When TSIG is configured
-// (protocol §8) the query is signed with the shared secret.
+// (protocol §8) the query is signed with the shared secret and the response must
+// be signed too.
 //
 // Queries advertise EDNS0 with EDNSBufferSize. A UDP answer that comes back
 // truncated (TC=1) is retried over TCP, which carries the full answer.
@@ -307,18 +309,25 @@ func (c *Client) exchange(m *dns.Msg) (*dns.Msg, error) {
 		m.SetEdns0(EDNSBufferSize, false)
 	}
 	if c.dohURL != "" {
+		if c.tsig != nil {
+			return nil, errors.New("dns: TSIG cannot be used with DNS-over-HTTPS")
+		}
 		return c.dohExchange(m)
 	}
 	if c.tsig != nil {
 		m.SetTsig(c.tsigName, c.tsig.Algorithm(), c.tsig.Fudge(), 0)
 	}
 	resp, _, err := c.dc.Exchange(m.Copy(), c.server)
-	if err != nil || !resp.Truncated || c.dc.Net != "udp" && c.dc.Net != "" {
-		return resp, err
+	if err == nil && resp.Truncated && (c.dc.Net == "udp" || c.dc.Net == "") {
+		tcp := *c.dc
+		tcp.Net = "tcp"
+		resp, _, err = tcp.Exchange(m, c.server)
 	}
-	tcp := *c.dc
-	tcp.Net = "tcp"
-	resp, _, err = tcp.Exchange(m, c.server)
+	// miekg/dns verifies a response's TSIG only when there is one, so a forged
+	// reply could simply leave it out.
+	if err == nil && c.tsig != nil && resp.IsTsig() == nil {
+		return nil, fmt.Errorf("dns: reply (rcode %s) is not TSIG-signed: forged, sent through a resolver, or the server rejected the key", dns.RcodeToString[resp.Rcode])
+	}
 	return resp, err
 }
 

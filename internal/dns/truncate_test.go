@@ -234,6 +234,23 @@ func TestTSIGTruncationAndRetry(t *testing.T) {
 	}
 }
 
+// TestLargeUDPQuery: a query over 512 bytes is read whole. With a smaller read
+// buffer the rest of the packet is lost, and Windows reports that as a read
+// error, which stops the listener.
+func TestLargeUDPQuery(t *testing.T) {
+	addr := serve(t, NewServer(testZone, bigHandlers(10, nil)))
+	for _, pad := range []int{600, 1400, 8000} {
+		q := callQuestion("big")
+		q.SetEdns0(1232, false)
+		opt := q.IsEdns0()
+		opt.Option = append(opt.Option, &dns.EDNS0_PADDING{Padding: make([]byte, pad)})
+		resp, _ := rawExchange(t, "udp", addr, q, nil)
+		if resp.Rcode != dns.RcodeSuccess || len(resp.Answer) == 0 {
+			t.Errorf("query with %d bytes of padding: rcode %s, %d answers", pad, dns.RcodeToString[resp.Rcode], len(resp.Answer))
+		}
+	}
+}
+
 // TestListenAndServeBindFailureLeavesNothingRunning: when the UDP port is
 // taken, ListenAndServe fails and leaves the TCP port free.
 func TestListenAndServeBindFailureLeavesNothingRunning(t *testing.T) {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -166,6 +167,39 @@ func TestE2EFlagValidation(t *testing.T) {
 	expectFail(t, addr, "require --key", "--verify-discovery")
 	expectFail(t, addr, "require --tls", "--tls-insecure")
 	expectFail(t, addr, "want name:secret", "--tsig", "nocolon")
+	expectFail(t, addr, "--tsig cannot be used with --doh", "--tsig", "k:s", "--doh", "https://127.0.0.1:9/dns-query")
+}
+
+// TestE2EServerRefusesToStartOpen: a signing flag that would leave the server
+// accepting unsigned calls stops it at startup.
+func TestE2EServerRefusesToStartOpen(t *testing.T) {
+	for _, tt := range []struct {
+		want string
+		args []string
+	}{
+		{"--key is empty", []string{"--key", ""}},
+		{"--secret is empty", []string{"--secret", ""}},
+		{"--tsig is empty", []string{"--tsig", ""}},
+		{"--keys is empty", []string{"--key", "k", "--keys", ""}},
+		{"--keys requires --key", []string{"--keys", "echo=e"}},
+		{"--keys requires --key", []string{"--secret", "s", "--keys", "echo=e"}},
+		{"has an empty key", []string{"--key", "k", "--keys", "echo="}},
+		{`unexpected argument "stray"`, []string{"stray", "--key", "k"}},
+	} {
+		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, filepath.Join(binDir, "mcp53-server"), append([]string{"--addr", freeAddr(t)}, tt.args...)...)
+			out, err := cmd.CombinedOutput()
+			if ctx.Err() != nil {
+				t.Fatalf("server kept running; output:\n%s", out)
+			}
+			if err == nil || !strings.Contains(string(out), tt.want) {
+				t.Fatalf("err=%v output:\n%s\nwant %q", err, out, tt.want)
+			}
+		})
+	}
 }
 
 // TestE2EDiscoverDefaultsToAddr: the advertised SRV record points at the

@@ -107,6 +107,9 @@ func buildAgent(c agentConfig) (*mcp.Agent, error) {
 			agent.WithDiscoveryKey([]byte(c.key))
 		}
 	}
+	if c.tsig != "" && c.doh != "" {
+		return nil, fmt.Errorf("--tsig cannot be used with --doh")
+	}
 	if c.tsig != "" {
 		name, secret, err := cli.ParseTSIG(c.tsig)
 		if err != nil {

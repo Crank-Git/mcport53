@@ -48,8 +48,9 @@ func (a *Agent) WithDiscoveryKey(key []byte) *Agent {
 }
 
 // WithTSIG signs every query with a TSIG over the shared secret (protocol §8).
-// The server must hold the same secret; responses are verified with it too, so
-// the exchange is authenticated and integrity-checked at the transport layer.
+// The server must hold the same secret; responses are verified with it too, and
+// an unsigned one is an error, so the exchange is authenticated and
+// integrity-checked at the transport layer. It cannot be combined with WithDoH.
 func (a *Agent) WithTSIG(name string, secret []byte) *Agent {
 	a.client.WithTSIG(name, secret)
 	return a

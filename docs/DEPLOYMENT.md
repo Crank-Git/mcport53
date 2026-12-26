@@ -37,6 +37,8 @@ sudo setcap cap_net_bind_service=+ep ./mcp53-server
   the NS record in the parent zone (step 3).
 - `--key` turns on HMAC call signing, which is end to end and survives
   resolvers (§7 of the protocol). Use it for anything not meant to be public.
+  The server does not start if the key is empty, and logs at startup whether
+  calls must be signed.
 - Open **UDP and TCP 53** inbound in the host and cloud firewalls.
 
 ## 3. Delegate the zone

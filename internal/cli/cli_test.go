@@ -32,6 +32,8 @@ func TestParseKeys(t *testing.T) {
 		{"key may contain =", "echo=a=b", map[string]string{"echo": "a=b"}, false},
 		{"missing equals", "echo", nil, true},
 		{"empty tool", "=secret", nil, true},
+		{"empty key", "echo=", nil, true},
+		{"empty key in list", "echo=secret,upper= ", nil, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

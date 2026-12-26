@@ -13,8 +13,8 @@ import (
 )
 
 // ParseKeys parses a "tool=key,tool=key" list of per-tool HMAC keys
-// (protocol §7.3). An empty string yields a nil map; an entry without '=' or
-// with an empty tool name is an error, so a bad flag fails at startup.
+// (protocol §7.3). An empty string yields a nil map; an entry without '=', or
+// with an empty tool name or key, is an error, so a bad flag fails at startup.
 func ParseKeys(s string) (map[string]string, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -30,6 +30,9 @@ func ParseKeys(s string) (map[string]string, error) {
 		tool = strings.ToLower(strings.TrimSpace(tool))
 		if !ok || tool == "" {
 			return nil, fmt.Errorf("invalid --keys entry %q: want tool=key", pair)
+		}
+		if secret == "" {
+			return nil, fmt.Errorf("invalid --keys entry %q: tool has an empty key", pair)
 		}
 		out[tool] = secret
 	}
