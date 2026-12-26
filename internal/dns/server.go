@@ -325,7 +325,9 @@ func (s *Server) ListenAndServe(addr string) error {
 		}
 	}
 	newServer := func() *dns.Server {
-		return &dns.Server{Handler: s, TsigProvider: s.tsig.provider()}
+		// UDPSize fits any datagram: Windows fails a read into a smaller buffer
+		// (WSAEMSGSIZE), and miekg/dns stops the listener on that error.
+		return &dns.Server{Handler: s, TsigProvider: s.tsig.provider(), UDPSize: dns.MaxMsgSize}
 	}
 	if s.tls != nil {
 		l, err := tls.Listen("tcp", addr, s.tls)

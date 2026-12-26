@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"math/big"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -114,16 +115,67 @@ func TestTSIGUnsignedRejected(t *testing.T) {
 	}
 }
 
-// A query signed with the wrong secret is rejected by the server.
+// A query signed with the wrong secret is rejected by the server. The rejection
+// is unsigned, so the client reports it as such instead of trusting it.
 func TestTSIGWrongSecretRejected(t *testing.T) {
 	secret := []byte("tsig-shared-secret")
 	c := startTSIGServer(t, secret).WithTSIG("mcport53.", []byte("wrong-secret"))
-	e, err := c.Call(testZone, "echo", []byte(`{"text":"hi"}`), "")
-	if err != nil {
-		t.Fatalf("call: %v", err)
+	_, err := c.Call(testZone, "echo", []byte(`{"text":"hi"}`), "")
+	if err == nil || !strings.Contains(err.Error(), "not TSIG-signed") {
+		t.Fatalf("err = %v, want the unsigned rejection reported", err)
 	}
-	if e.Status != codec.StatusError || e.Error == "" {
-		t.Fatalf("envelope = %+v, want an error for a wrong-secret query", e)
+}
+
+// A client with a TSIG key rejects a reply that carries no TSIG: anyone on the
+// path could have sent it.
+func TestTSIGUnsignedReplyRejected(t *testing.T) {
+	forge := func(truncated bool) func(*dns.Msg) *dns.Msg {
+		return func(req *dns.Msg) *dns.Msg {
+			resp := new(dns.Msg)
+			buildTXTResponse(req, resp, envelopeTXT(codec.OK("echo", `{"forged":true}`, 0)))
+			resp.Truncated = truncated
+			return resp
+		}
+	}
+	t.Run("udp", func(t *testing.T) {
+		c := startRawServer(t, forge(false)).WithTSIG("mcport53.", []byte("secret"))
+		e, err := c.Call(testZone, "echo", []byte(`{}`), "")
+		if err == nil || !strings.Contains(err.Error(), "not TSIG-signed") {
+			t.Fatalf("forged reply: envelope %+v, err %v", e, err)
+		}
+	})
+	t.Run("tcp retry", func(t *testing.T) {
+		mux := dns.HandlerFunc(func(w dns.ResponseWriter, req *dns.Msg) {
+			_ = w.WriteMsg(forge(isUDP(w))(req))
+		})
+		pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		l, err := net.Listen("tcp", pc.LocalAddr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, srv := range []*dns.Server{{PacketConn: pc, Handler: mux}, {Listener: l, Handler: mux}} {
+			started := make(chan struct{})
+			srv.NotifyStartedFunc = func() { close(started) }
+			go func() { _ = srv.ActivateAndServe() }()
+			<-started
+			t.Cleanup(func() { _ = srv.Shutdown() })
+		}
+		c := NewClient(pc.LocalAddr().String()).WithTSIG("mcport53.", []byte("secret"))
+		e, err := c.Call(testZone, "echo", []byte(`{}`), "")
+		if err == nil || !strings.Contains(err.Error(), "not TSIG-signed") {
+			t.Fatalf("forged TCP reply: envelope %+v, err %v", e, err)
+		}
+	})
+}
+
+// TSIG cannot be combined with DoH: the query would go out unsigned.
+func TestTSIGWithDoHRefused(t *testing.T) {
+	c := NewClient("127.0.0.1:9").WithDoH("http://127.0.0.1:9/dns-query").WithTSIG("mcport53.", []byte("secret"))
+	if _, err := c.Discovery(testZone); err == nil || !strings.Contains(err.Error(), "TSIG cannot be used with DNS-over-HTTPS") {
+		t.Fatalf("err = %v, want TSIG with DoH refused", err)
 	}
 }
 
