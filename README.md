@@ -58,9 +58,13 @@ and arm64) are attached to each [release](https://github.com/Crank-Git/mcport53/
 with a `SHA256SUMS` file:
 
 ```bash
-curl -LO https://github.com/Crank-Git/mcport53/releases/download/v0.1.0/mcport53_v0.1.0_linux_amd64.tar.gz
-tar -xzf mcport53_v0.1.0_linux_amd64.tar.gz
+curl -LO https://github.com/Crank-Git/mcport53/releases/download/v0.1.1/mcport53_v0.1.1_linux_amd64.tar.gz
+tar -xzf mcport53_v0.1.1_linux_amd64.tar.gz
+cd mcport53_v0.1.1_linux_amd64
 ```
+
+On macOS, a download made with a browser is quarantined and won't run until you clear it:
+`xattr -d com.apple.quarantine mcp53-server mcp53-client`.
 
 Or install from source:
 
@@ -71,21 +75,26 @@ go install github.com/Crank-Git/mcport53/cmd/mcp53-client@latest
 
 ## Quick start
 
+These commands assume both binaries are on your `PATH`. From an unpacked release, run them
+as `./mcp53-server` and `./mcp53-client`; from a clone, as `go run ./cmd/mcp53-server` and
+`go run ./cmd/mcp53-client`.
+
 Run the reference server. It serves three built-in tools (`add`, `echo`, `upper`) on
 `127.0.0.1:5333`:
 
 ```bash
-go run ./cmd/mcp53-server --zone example.
+mcp53-server --zone example.
 ```
 
 ```
+mcp53-server: calls are not signed: anyone who can reach this address can run the tools
 mcp53-server: listening on 127.0.0.1:5333 for zone example. (3 tools)
 ```
 
 List the tools it serves:
 
 ```bash
-go run ./cmd/mcp53-client --server 127.0.0.1:5333 --zone example.
+mcp53-client --server 127.0.0.1:5333 --zone example.
 ```
 
 ```
@@ -99,7 +108,7 @@ version 1: 3 tool(s)
 Call one:
 
 ```bash
-go run ./cmd/mcp53-client --server 127.0.0.1:5333 --zone example. --tool add --args '{"a":2,"b":40}'
+mcp53-client --server 127.0.0.1:5333 --zone example. --tool add --args '{"a":2,"b":40}'
 ```
 
 ```
@@ -113,6 +122,9 @@ go run ./cmd/mcp53-client --server 127.0.0.1:5333 --zone example. --tool add --a
 }
 ```
 
+On Windows, escape the inner quotes: `--args "{\"a\":2,\"b\":40}"` in cmd.exe, or
+`--args '{\"a\":2,\"b\":40}'` in Windows PowerShell 5.1.
+
 The discovery document is plain DNS, so `dig @127.0.0.1 -p 5333 +short TXT
 _mcp._udp.example.` shows the same tool list as JSON.
 
@@ -124,7 +136,7 @@ The client and the server share most of their security flags:
 |---|---|---|
 | `--key`, `--keys` | both | HMAC-sign each call with a default key, or per-tool keys as `tool=key,tool=key`. |
 | `--verify-discovery` | client | Reject a discovery document that isn't signed with `--key`. |
-| `--tsig name:secret` | both | Sign every query and response with TSIG. |
+| `--tsig name:secret` | both | Sign every query and response with TSIG. Not available with `--doh`. |
 | `--tls-cert`, `--tls-key` / `--tls`, `--tls-ca` | server / client | Serve and query over DNS-over-TLS. |
 | `--doh <url>` | client | Send every query to a DNS-over-HTTPS endpoint instead of `--server`. |
 | `--discover host:port` | server | The SRV target advertised in discovery. Defaults to `--addr`. |
