@@ -1,50 +1,74 @@
 name: Release
 
-# Builds prebuilt binaries for a release and attaches them to it. Runs when a
-# release is published, or by hand for an existing release tag. Binaries are
-# always built from the tag's source; the build script comes from this
-# workflow's own commit, so older tags can be built too.
+# Builds the binaries for a release tag. Pushing a v* tag builds them and puts
+# them on a draft release; write the notes and publish the draft, and the
+# release is complete from the moment it is public. Run it by hand to build an
+# existing tag. Binaries are always built from the tag's source; the build
+# script comes from this workflow's own commit, so older tags can be built too.
 on:
-  release:
-    types: [published]
+  push:
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag to build binaries for (for example v0.1.0)
+        description: Existing tag to build binaries for (for example v0.1.0)
         required: true
+      overwrite:
+        description: Replace files already on a published release (their checksums change)
+        type: boolean
+        default: false
 
 permissions:
   contents: write
+
+# One run per tag at a time, so two runs never mix their files.
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
 
 jobs:
   binaries:
     runs-on: ubuntu-latest
     env:
-      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      TAG: ${{ inputs.tag || github.ref_name }}
       GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
-      - name: Check the release exists
-        run: gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
-
       - name: Check out the build tooling
         uses: actions/checkout@v4
         with:
           path: tooling
 
+      # The full ref: a branch may have the same name as the tag.
       - name: Check out the release source
         uses: actions/checkout@v4
         with:
-          ref: ${{ env.TAG }}
+          ref: refs/tags/${{ env.TAG }}
           path: src
 
+      # No cache: release binaries must not depend on what a CI run stored.
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27'
-          cache-dependency-path: src/go.sum
+          cache: false
 
       - name: Build
         working-directory: src
         run: ../tooling/scripts/build-release.sh "$TAG" ../dist
 
+      # A draft can be refilled freely. Files on a published release may be
+      # pinned by checksum, so they are replaced only on request.
       - name: Upload to the release
-        run: gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+        env:
+          OVERWRITE: ${{ inputs.overwrite }}
+        run: |
+          draft=$(gh release list --limit 1000 --json tagName,isDraft \
+            --jq '.[] | select(.tagName == env.TAG) | .isDraft')
+          if [ -z "$draft" ]; then
+            gh release create "$TAG" --draft --verify-tag --title "$TAG" --generate-notes
+            draft=true
+          fi
+          if [ "$draft" = true ] || [ "$OVERWRITE" = true ]; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release upload "$TAG" dist/*
+          fi
